@@ -1,6 +1,6 @@
 {
   "name": "@xstd/signal",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "description": "Signal implementation",
   "keywords": [
@@ -13,36 +13,37 @@
     "type": "git",
     "url": "git+https://github.com/xstd-js/signal.git"
   },
-  "packageManager": "yarn@4.16.0",
+  "packageManager": "yarn@4.17.1",
   "main": "./index.js",
   "scripts": {
     "=== FB: BUILD ===": "",
     "fb:build": "fabrique build",
     "=== FB: CODE QUALITY ===": "",
-    "fb:format": "yarn format:fix",
+    "fb:format": "yarn fb:format:fix",
     "fb:format:check": "prettier --check --ignore-unknown --config .prettierrc \"./**/*.{js,jsx,ts,tsx,html,css,scss,json,md}\"",
     "fb:format:fix": "prettier --write --ignore-unknown --config .prettierrc \"./**/*.{js,jsx,ts,tsx,html,css,scss,json,md}\"",
     "fb:check": "yarn fb:check:types && yarn fb:format:check",
     "fb:check:types": "tsc -p tsconfig.json --noEmit",
-    "=== FB: CI ===": "",
+    "=== FB: RELEASE ===": "",
+    "fb:manual:release": "fabrique release",
     "fb:ci:release": "fabrique ci release",
     "=== FB: TEST ===": "",
-    "fb:test": "vitest",
+    "fb:test": "vitest run",
     "fb:test:coverage": "vitest run --coverage",
     "fb:bench": "vitest bench",
     "=== FB: DOC ===": "",
     "fb:typedoc": "typedoc --options typedoc.json --tsconfig tsconfig.json"
   },
   "devDependencies": {
-    "@types/node": "^25.9.3",
-    "@vitest/coverage-istanbul": "^4.1.8",
+    "@types/node": "^26.1.2",
+    "@vitest/coverage-istanbul": "^4.1.10",
     "alien-signals": "^3.2.1",
-    "fabrique": "2.0.3",
-    "prettier": "^3.8.4",
+    "fabrique": "2.0.11",
+    "prettier": "^3.9.6",
     "prettier-plugin-organize-imports": "^4.3.0",
-    "typedoc": "^0.28.19",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.8"
+    "typedoc": "^0.28.20",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
   },
   "access": "public",
   "dependencies": {
@@ -50,7 +51,7 @@
     "@xstd/undo-function": "^1.0.0"
   },
   "fabrique": {
-    "version": "2.0.3",
+    "version": "2.0.11",
     "type": "lib"
   }
 }

@@ -65,6 +65,10 @@ function isEffectNode(node: ReactiveNode): node is EffectNode {
 
 interface EffectScopeNode extends ReactiveNode {}
 
+function isEffectScopeNode(node: ReactiveNode): node is EffectScopeNode {
+  return !isSignalNode(node) && !isComputedNode(node) && !isEffectNode(node);
+}
+
 let cycle: number = 0;
 let runDepth: number = 0;
 let batchDepth: number = 0;
@@ -470,6 +474,12 @@ export function effectScope(fn: RunEffectScope): UndoFunction {
   };
 }
 
+export function expectEffectScoped(): void {
+  if (activeSub === undefined || !isEffectScopeNode(activeSub)) {
+    throw new Error('Expected to be in an <effectScope> context.');
+  }
+}
+
 // trigger => not implemented
 
 // BATCH
@@ -487,7 +497,7 @@ export function batch<GReturn>(fn: RunBatch<GReturn>): GReturn {
 
 export function expectBatch(): void {
   if (!batchDepth) {
-    throw new Error('Expected a batch to be running.');
+    throw new Error('Expected to be in a <batch> context.');
   }
 }
 
@@ -504,6 +514,6 @@ export function untracked<GReturn>(fn: RunBatch<GReturn>): GReturn {
 
 export function expectUntracked(): void {
   if (activeSub !== undefined) {
-    throw new Error('Expected a untracked to be running.');
+    throw new Error('Expected to be in an <untracked> context.');
   }
 }
