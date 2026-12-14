@@ -3,7 +3,7 @@
 ![NPM](https://img.shields.io/npm/l/@xstd/signal.svg)
 ![npm type definitions](https://img.shields.io/npm/types/@xstd/signal.svg)
 
-[//]: # (![coverage]&#40;https://img.shields.io/badge/coverage-100%25-green&#41;)
+[//]: # '![coverage](https://img.shields.io/badge/coverage-100%25-green)'
 
 <picture>
   <source height="64" media="(prefers-color-scheme: dark)" srcset="https://github.com/xstd-js/website/blob/main/assets/logo/png/logo-large-dark.png?raw=true">
@@ -45,7 +45,6 @@ batch(() => {
 // logs: surface: 200
 ```
 
-
 ## 📜 Documentation
 
-https://xstd-js.github.io/signal
+TODO
