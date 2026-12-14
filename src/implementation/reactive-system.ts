@@ -171,15 +171,24 @@ function updateComputedNode(node: ComputedNode<any>): boolean {
   const prevSub: ReactiveNode | undefined = setActiveSub(node);
   const prevWatchedEvaluation: boolean = watchedEvaluation;
   watchedEvaluation = true;
+  let failed: boolean = false;
   try {
     ++cycle;
     const oldValue: unknown = node.value;
     return !node.equal(oldValue, (node.value = node.getter()));
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
     activeSub = prevSub;
     watchedEvaluation = prevWatchedEvaluation;
     node.flags &= ~ReactiveFlags.RecursedCheck;
-    purgeDeps(node);
+    if (failed && node.subs === undefined) {
+      node.flags = ReactiveFlags.None;
+      disposeAllDepsInReverse(node);
+    } else {
+      purgeDeps(node);
+    }
   }
 }
 
@@ -464,12 +473,21 @@ export function computed<GValue>(
         watchedEvaluation =
           prevSub !== undefined &&
           (isEffectNode(prevSub) || isEffectScopeNode(prevSub) || watchedEvaluation);
+        let failed: boolean = false;
         try {
           node.value = node.getter();
+        } catch (error) {
+          failed = true;
+          throw error;
         } finally {
           activeSub = prevSub;
           watchedEvaluation = prevWatchedEvaluation;
-          node.flags &= ~ReactiveFlags.RecursedCheck;
+          if (failed && node.subs === undefined) {
+            node.flags = ReactiveFlags.None;
+            disposeAllDepsInReverse(node);
+          } else {
+            node.flags &= ~ReactiveFlags.RecursedCheck;
+          }
         }
       } else if (flags === (ReactiveFlags.Mutable | ReactiveFlags.RecursedCheck)) {
         throw new Error('Computation loop detected.');

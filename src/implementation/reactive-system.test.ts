@@ -623,5 +623,110 @@ describe('reactive-system', () => {
 
       expect(() => b()).toThrow('Computation loop detected.');
     });
+
+    it('should not keep half-built dependencies when a computed getter throws on first tracked evaluation', () => {
+      const a = signal(1);
+      let aObserved: number = 0;
+      let aUnobserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeUnobserved(a, () => {
+        aUnobserved++;
+      });
+
+      const b = computed(() => {
+        a();
+        throw new Error('boom');
+      });
+
+      expect(() =>
+        effect(() => {
+          b();
+        }),
+      ).toThrow('boom');
+      expect(aObserved).toBe(1);
+      expect(aUnobserved).toBe(1);
+    });
+
+    it('should re-evaluate after a failed eager evaluation', () => {
+      let calls: number = 0;
+      const b = computed(() => {
+        calls++;
+        if (calls < 2) {
+          throw new Error('boom');
+        }
+        return 42;
+      });
+
+      expect(() => b()).toThrow('boom');
+      expect(b()).toBe(42);
+      expect(calls).toBe(2);
+    });
+
+    it('should re-evaluate after a failed tracked evaluation', () => {
+      const a = signal(1);
+      let calls: number = 0;
+      const b = computed(() => {
+        calls++;
+        if (calls < 2) {
+          throw new Error('boom');
+        }
+        return a();
+      });
+
+      expect(() =>
+        effect(() => {
+          b();
+        }),
+      ).toThrow('boom');
+      expect(calls).toBe(1);
+
+      let value: number | undefined;
+      effect(() => {
+        value = b();
+      });
+      expect(value).toBe(1);
+      expect(calls).toBe(2);
+    });
+
+    it('should not keep half-built dependencies when a computed getter throws on re-evaluation', () => {
+      const a = signal(1);
+      let calls: number = 0;
+      let aObserved: number = 0;
+      let aUnobserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeUnobserved(a, () => {
+        aUnobserved++;
+      });
+
+      const b = computed(() => {
+        calls++;
+        a();
+        if (calls > 1) {
+          throw new Error('boom');
+        }
+        return a() * 2;
+      });
+
+      const stop = effect(() => {
+        b();
+      });
+      expect(calls).toBe(1);
+      expect(aObserved).toBe(1);
+
+      stop();
+      expect(aUnobserved).toBe(1);
+
+      expect(() =>
+        effect(() => {
+          b();
+        }),
+      ).toThrow('boom');
+      expect(aObserved).toBe(2);
+      expect(aUnobserved).toBe(2);
+    });
   });
 });
