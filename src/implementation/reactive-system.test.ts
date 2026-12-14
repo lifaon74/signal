@@ -6,6 +6,7 @@ import {
   batch,
   computed,
   effect,
+  effectScope,
   expectBatch,
   expectUntracked,
   onBecomeObserved,
@@ -343,6 +344,222 @@ describe('reactive-system', () => {
       expect(() =>
         onBecomeObserved({ [SIGNAL]: undefined } as unknown as Signal<number>, () => {}),
       ).toThrow();
+    });
+
+    it('should invoke "observed" callback on the first effect read only', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      a();
+      expect(observedCount).toBe(0);
+
+      const stop = effect(() => {
+        a();
+      });
+      expect(observedCount).toBe(1);
+
+      a.set(2);
+      expect(observedCount).toBe(1);
+
+      stop();
+    });
+
+    it('should invoke "observed" only once for multiple observers', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      const stop1 = effect(() => {
+        a();
+      });
+      const stop2 = effect(() => {
+        a();
+      });
+      expect(observedCount).toBe(1);
+
+      stop1();
+      stop2();
+    });
+
+    it('should invoke "observed" again after a full unobserve/observe cycle', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+
+      const stop2 = effect(() => {
+        a();
+      });
+      expect(observedCount).toBe(2);
+
+      stop2();
+    });
+
+    it('should detect observation through computeds', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let aObserved: number = 0;
+      let bObserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeObserved(b, () => {
+        bObserved++;
+      });
+
+      const stop = effect(() => {
+        b();
+      });
+      expect(aObserved).toBe(1);
+      expect(bObserved).toBe(1);
+
+      stop();
+    });
+
+    it('should invoke "unobserved" through the computed cascade', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let aUnobserved: number = 0;
+      let bUnobserved: number = 0;
+      onBecomeUnobserved(a, () => {
+        aUnobserved++;
+      });
+      onBecomeUnobserved(b, () => {
+        bUnobserved++;
+      });
+
+      const stop = effect(() => {
+        b();
+      });
+      stop();
+      expect(aUnobserved).toBe(1);
+      expect(bUnobserved).toBe(1);
+    });
+
+    it('should treat effect scopes as watchers', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      let unobservedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      const stopScope = effectScope(() => {
+        a();
+      });
+      expect(observedCount).toBe(1);
+
+      stopScope();
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should not observe signals read inside <untracked>', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      effect(() => {
+        untracked(() => a());
+      });
+      expect(observedCount).toBe(0);
+    });
+
+    it('should not let callback reads pollute the running effect dependencies', () => {
+      const a = signal(1);
+      const other = signal(100);
+      let effectRuns: number = 0;
+      onBecomeObserved(a, () => {
+        other();
+      });
+
+      effect(() => {
+        effectRuns++;
+        a();
+      });
+      expect(effectRuns).toBe(1);
+
+      other.set(200);
+      expect(effectRuns).toBe(1);
+    });
+
+    it('should invoke "unobserved" when an effect re-runs without reading the signal', () => {
+      const a = signal(1);
+      const toggle = signal(true);
+      let unobservedCount: number = 0;
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      effect(() => {
+        if (toggle()) {
+          a();
+        }
+      });
+      expect(unobservedCount).toBe(0);
+
+      toggle.set(false);
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should invoke "unobserved" at the end of a batch flush', () => {
+      const a = signal(1);
+      const toggle = signal(true);
+      let unobservedCount: number = 0;
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      effect(() => {
+        if (toggle()) {
+          a();
+        }
+      });
+
+      batch(() => {
+        toggle.set(false);
+        expect(unobservedCount).toBe(0);
+      });
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should support registration through <asReadonly> views', () => {
+      const a = signal(1);
+      const view = a.asReadonly();
+      let observedCount: number = 0;
+      let unobservedCount: number = 0;
+      onBecomeObserved(view, () => {
+        observedCount++;
+      });
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+      onBecomeUnobserved(view, () => {
+        unobservedCount++;
+      });
+
+      const stop = effect(() => {
+        view();
+      });
+      expect(observedCount).toBe(2);
+
+      stop();
+      expect(unobservedCount).toBe(1);
     });
   });
 });

@@ -81,6 +81,7 @@ let batchDepth: number = 0;
 let notifyIndex: number = 0;
 let queuedLength: number = 0;
 let activeSub: ReactiveNode | undefined;
+let watchedEvaluation: boolean = false;
 
 const queued: (EffectNode | undefined)[] = [];
 
@@ -168,12 +169,15 @@ function updateComputedNode(node: ComputedNode<any>): boolean {
   node.depsTail = undefined;
   node.flags = ReactiveFlags.Mutable | ReactiveFlags.RecursedCheck;
   const prevSub: ReactiveNode | undefined = setActiveSub(node);
+  const prevWatchedEvaluation: boolean = watchedEvaluation;
+  watchedEvaluation = true;
   try {
     ++cycle;
     const oldValue: unknown = node.value;
     return !node.equal(oldValue, (node.value = node.getter()));
   } finally {
     activeSub = prevSub;
+    watchedEvaluation = prevWatchedEvaluation;
     node.flags &= ~ReactiveFlags.RecursedCheck;
     purgeDeps(node);
   }
@@ -297,6 +301,16 @@ function fireUnobservedCallbacks(node: SignalNode<any> | ComputedNode<any>): voi
   }
 }
 
+function fireObservedCallbacks(node: SignalNode<any> | ComputedNode<any>): void {
+  if (node.observedCallbacks !== undefined) {
+    runCallbacksIsolated(node.observedCallbacks);
+  }
+}
+
+function isWatchedSub(sub: ReactiveNode): boolean {
+  return isEffectNode(sub) || isEffectScopeNode(sub) || (isComputedNode(sub) && watchedEvaluation);
+}
+
 function flush(): void {
   try {
     while (notifyIndex < queuedLength) {
@@ -347,7 +361,11 @@ export function signal<GValue>(
     }
     const sub: ReactiveNode | undefined = activeSub;
     if (sub !== undefined) {
+      const wasUnobserved: boolean = node.subs === undefined;
       link(node, sub, cycle);
+      if (wasUnobserved && isWatchedSub(sub)) {
+        fireObservedCallbacks(node);
+      }
     }
     return node.currentValue;
   };
@@ -425,10 +443,15 @@ export function computed<GValue>(
       } else if (!flags) {
         node.flags = ReactiveFlags.Mutable | ReactiveFlags.RecursedCheck;
         const prevSub: ReactiveNode | undefined = setActiveSub(node);
+        const prevWatchedEvaluation: boolean = watchedEvaluation;
+        watchedEvaluation =
+          prevSub !== undefined &&
+          (isEffectNode(prevSub) || isEffectScopeNode(prevSub) || watchedEvaluation);
         try {
           node.value = node.getter();
         } finally {
           activeSub = prevSub;
+          watchedEvaluation = prevWatchedEvaluation;
           node.flags &= ~ReactiveFlags.RecursedCheck;
         }
       } else if (flags === (ReactiveFlags.Mutable | ReactiveFlags.RecursedCheck)) {
@@ -436,7 +459,11 @@ export function computed<GValue>(
       }
       const sub: ReactiveNode | undefined = activeSub;
       if (sub !== undefined) {
+        const wasUnobserved: boolean = node.subs === undefined;
         link(node, sub, cycle);
+        if (wasUnobserved && isWatchedSub(sub)) {
+          fireObservedCallbacks(node);
+        }
       }
       return node.value!;
     },
