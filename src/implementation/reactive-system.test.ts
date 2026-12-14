@@ -1,10 +1,15 @@
+import type { UndoFunction } from '@xstd/undo-function';
 import { describe, expect, it, test } from 'vitest';
+import { SIGNAL } from '../interfaces/signal/signal.symbol.ts';
+import type { Signal } from '../interfaces/signal/signal.ts';
 import {
   batch,
   computed,
   effect,
   expectBatch,
   expectUntracked,
+  onBecomeObserved,
+  onBecomeUnobserved,
   signal,
   untracked,
 } from './reactive-system.ts';
@@ -199,6 +204,145 @@ describe('reactive-system', () => {
           expect(() => expectUntracked()).toThrow();
         });
       });
+    });
+  });
+
+  describe('observed callbacks', () => {
+    it('should invoke "unobserved" callback when the last watching effect stops', () => {
+      const a = signal(1);
+      let unobservedCount: number = 0;
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      expect(unobservedCount).toBe(0);
+
+      stop();
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should not invoke any callback on registration or on eager reads', () => {
+      const a = signal(1);
+      let count: number = 0;
+      onBecomeObserved(a, () => {
+        count++;
+      });
+      onBecomeUnobserved(a, () => {
+        count++;
+      });
+
+      a();
+      expect(count).toBe(0);
+    });
+
+    it('should unregister the callback on undo', () => {
+      const a = signal(1);
+      let unobservedCount: number = 0;
+      const undo = onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      expect(unobservedCount).toBe(1);
+
+      undo();
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should support registering and unregistering callbacks from within a callback', () => {
+      const a = signal(1);
+      const calls: string[] = [];
+      let undoB!: UndoFunction;
+      const undoA = onBecomeUnobserved(a, () => {
+        calls.push('a');
+        undoA();
+        undoB();
+      });
+      undoB = onBecomeUnobserved(a, () => {
+        calls.push('b');
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      // live-array semantics: "b" is unregistered before being reached, it does not fire
+      expect(calls).toEqual(['a']);
+
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      // both callbacks are now unregistered
+      expect(calls).toEqual(['a']);
+    });
+
+    it('should stop invoking a callback which unregisters itself while firing', () => {
+      const a = signal(1);
+      let count: number = 0;
+      const undo = onBecomeUnobserved(a, () => {
+        count++;
+        undo();
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      expect(count).toBe(1);
+
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      expect(count).toBe(1);
+    });
+
+    it('should undo the right callback after a firing compacted the array', () => {
+      const a = signal(1);
+      const calls: string[] = [];
+      const undoA = onBecomeUnobserved(a, () => {
+        calls.push('a');
+      });
+      const undoB = onBecomeUnobserved(a, () => {
+        calls.push('b');
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      expect(calls).toEqual(['a', 'b']);
+
+      undoA();
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      expect(calls).toEqual(['a', 'b', 'b']);
+
+      undoB();
+      const stop3 = effect(() => {
+        a();
+      });
+      stop3();
+      expect(calls).toEqual(['a', 'b', 'b']);
+    });
+
+    it('should throw when given an object which is not a signal', () => {
+      expect(() =>
+        onBecomeObserved({ [SIGNAL]: undefined } as unknown as Signal<number>, () => {}),
+      ).toThrow();
     });
   });
 });

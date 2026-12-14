@@ -6,9 +6,12 @@ import type { ComputedSignal } from '../interfaces/computed/computed-signal.ts';
 import type { RunComputed } from '../interfaces/computed/constructor/computed-signal-constructor.ts';
 import type { RunEffectScope } from '../interfaces/effect-scope/effect-scope.ts';
 import type { RunEffect } from '../interfaces/effect/effect.ts';
+import type { ObservedCallback } from '../interfaces/observed/observed-callback.ts';
 import type { SignalOptions } from '../interfaces/signal/constructor/signal-options.ts';
 import { SIGNAL } from '../interfaces/signal/signal.symbol.ts';
 import type { Signal } from '../interfaces/signal/signal.ts';
+import type { OnUnwatched } from '../interfaces/watched/on-unwatched.ts';
+import type { OnWatched } from '../interfaces/watched/on-watched.ts';
 import type { WritableSignal } from '../interfaces/writable-signal/writable-signal.ts';
 
 // source: https://github.com/stackblitz/alien-signals/blob/master/src/index.ts
@@ -31,6 +34,9 @@ type ReactiveFlags = (typeof ReactiveFlags)[keyof typeof ReactiveFlags];
 
 interface ReactiveValueNode<GValue> extends ReactiveNode {
   readonly equal: EqualFunction<GValue>;
+
+  observedCallbacks: ObservedCallback[] | undefined;
+  unobservedCallbacks: ObservedCallback[] | undefined;
 }
 
 interface SignalNode<GValue> extends ReactiveValueNode<GValue> {
@@ -118,8 +124,9 @@ const { link, unlink, propagate, checkDirty, shallowPropagate } = createReactive
         node.flags = ReactiveFlags.Mutable | ReactiveFlags.Dirty;
         disposeAllDepsInReverse(node);
       }
+      fireUnobservedCallbacks(node);
     } else if (isSignalNode(node)) {
-      // Nothing to do for signals, they are always mutable and never dirty until pendingValue changes
+      fireUnobservedCallbacks(node);
     } else if (isEffectNode(node)) {
       stopEffect(node);
     } else {
@@ -267,6 +274,29 @@ function purgeDeps(sub: ReactiveNode): void {
   }
 }
 
+function runCallbacksIsolated(callbacks: ObservedCallback[]): void {
+  const prevSub: ReactiveNode | undefined = setActiveSub(undefined);
+  try {
+    let length: number = 0;
+    for (let i: number = 0; i < callbacks.length; i++) {
+      const callback: ObservedCallback = callbacks[i];
+      if (callback !== NOOP) {
+        callbacks[length++] = callback;
+        callback();
+      }
+    }
+    callbacks.length = length;
+  } finally {
+    activeSub = prevSub;
+  }
+}
+
+function fireUnobservedCallbacks(node: SignalNode<any> | ComputedNode<any>): void {
+  if (node.unobservedCallbacks !== undefined) {
+    runCallbacksIsolated(node.unobservedCallbacks);
+  }
+}
+
 function flush(): void {
   try {
     while (notifyIndex < queuedLength) {
@@ -296,6 +326,8 @@ export function signal<GValue>(
   const node: SignalNode<GValue> = {
     equal,
     readonlyOutputSignal: undefined,
+    observedCallbacks: undefined,
+    unobservedCallbacks: undefined,
 
     currentValue: initialValue,
     pendingValue: initialValue,
@@ -321,7 +353,7 @@ export function signal<GValue>(
   };
 
   return Object.assign(get, {
-    [SIGNAL]: undefined,
+    [SIGNAL]: node,
     set: (value: GValue): void => {
       // if (activeSub !== undefined) {
       //   throw new Error('Signal value cannot be set while a computation/effect is running.');
@@ -346,7 +378,7 @@ export function signal<GValue>(
             return get();
           },
           {
-            [SIGNAL]: undefined,
+            [SIGNAL]: node,
           },
         );
       }
@@ -365,6 +397,9 @@ export function computed<GValue>(
   const node: ComputedNode<GValue> = {
     equal,
     getter,
+    observedCallbacks: undefined,
+    unobservedCallbacks: undefined,
+
     value: undefined,
     subs: undefined,
     subsTail: undefined,
@@ -406,7 +441,7 @@ export function computed<GValue>(
       return node.value!;
     },
     {
-      [SIGNAL]: undefined,
+      [SIGNAL]: node,
     },
   );
 }
@@ -516,4 +551,74 @@ export function expectUntracked(): void {
   if (activeSub !== undefined) {
     throw new Error('Expected to be in an <untracked> context.');
   }
+}
+
+// OBSERVED CALLBACKS
+
+function registerObservedCallback(
+  signal: Signal<unknown>,
+  callback: ObservedCallback,
+  key: 'observedCallbacks' | 'unobservedCallbacks',
+): UndoFunction {
+  const node: ReactiveValueNode<unknown> | undefined = signal[SIGNAL] as
+    ReactiveValueNode<unknown> | undefined;
+  if (node === undefined || !('equal' in node)) {
+    throw new Error('Expected a signal created by <signal> or <computed>.');
+  }
+  const callbacks: ObservedCallback[] = node[key] ?? (node[key] = []);
+  callbacks.push(callback);
+  return (): void => {
+    const index: number = callbacks.indexOf(callback);
+    if (index !== -1) {
+      callbacks[index] = NOOP;
+    }
+  };
+}
+
+const NOOP = (): void => {};
+
+export function onBecomeObserved(
+  signal: Signal<unknown>,
+  callback: ObservedCallback,
+): UndoFunction {
+  return registerObservedCallback(signal, callback, 'observedCallbacks');
+}
+
+export function onBecomeUnobserved(
+  signal: Signal<unknown>,
+  callback: ObservedCallback,
+): UndoFunction {
+  return registerObservedCallback(signal, callback, 'unobservedCallbacks');
+}
+
+export function watched(signal: Signal<unknown>, onWatched: OnWatched): UndoFunction {
+  let unwatched: OnUnwatched | void | undefined;
+  let stopOnBecomeObserved: UndoFunction | undefined;
+  let stopOnBecomeUnobserved: UndoFunction | undefined;
+
+  const loop = (): void => {
+    stopOnBecomeObserved = onBecomeObserved(signal, (): void => {
+      stopOnBecomeObserved!();
+      stopOnBecomeObserved = undefined;
+      unwatched = onWatched();
+      stopOnBecomeUnobserved = onBecomeUnobserved(signal, (): void => {
+        stopOnBecomeUnobserved!();
+        stopOnBecomeUnobserved = undefined;
+        unwatched?.();
+        unwatched = undefined;
+        loop();
+      });
+    });
+  };
+
+  loop();
+
+  return (): void => {
+    stopOnBecomeObserved?.();
+    stopOnBecomeObserved = undefined;
+    stopOnBecomeUnobserved?.();
+    stopOnBecomeUnobserved = undefined;
+    unwatched?.();
+    unwatched = undefined;
+  };
 }
