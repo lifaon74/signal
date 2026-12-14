@@ -428,6 +428,23 @@ export function computed<GValue>(
 
   return Object.assign(
     (): GValue => {
+      if (activeSub === undefined && node.subs === undefined) {
+        if (node.flags & ReactiveFlags.RecursedCheck) {
+          throw new Error('Computation loop detected.');
+        }
+        const prevWatchedEvaluation: boolean = watchedEvaluation;
+        watchedEvaluation = false;
+        node.flags = ReactiveFlags.RecursedCheck;
+        const prevSub: ReactiveNode | undefined = setActiveSub(undefined);
+        try {
+          node.value = node.getter();
+        } finally {
+          activeSub = prevSub;
+          watchedEvaluation = prevWatchedEvaluation;
+          node.flags = ReactiveFlags.None;
+        }
+        return node.value!;
+      }
       const flags: ReactiveFlags = node.flags;
       if (
         flags & ReactiveFlags.Dirty ||

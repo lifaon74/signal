@@ -1,5 +1,6 @@
 import type { UndoFunction } from '@xstd/undo-function';
 import { describe, expect, it, test } from 'vitest';
+import type { ComputedSignal } from '../interfaces/computed/computed-signal.ts';
 import { SIGNAL } from '../interfaces/signal/signal.symbol.ts';
 import type { Signal } from '../interfaces/signal/signal.ts';
 import {
@@ -560,6 +561,67 @@ describe('reactive-system', () => {
 
       stop();
       expect(unobservedCount).toBe(1);
+    });
+
+    it('should not track dependencies of unobserved computeds on eager reads', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let aObserved: number = 0;
+      let bObserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeObserved(b, () => {
+        bObserved++;
+      });
+
+      b();
+      expect(aObserved).toBe(0);
+      expect(bObserved).toBe(0);
+    });
+
+    it('should re-evaluate unobserved computeds on each eager read', () => {
+      const a = signal(1);
+      let getterRuns: number = 0;
+      const b = computed(() => {
+        getterRuns++;
+        return a() * 2;
+      });
+
+      b();
+      b();
+      b();
+      expect(getterRuns).toBe(3);
+    });
+
+    it('should return up-to-date values on eager reads after signal changes', () => {
+      const a = signal(2);
+      const b = computed(() => a() * 10);
+
+      expect(b()).toBe(20);
+      a.set(3);
+      expect(b()).toBe(30);
+    });
+
+    it('should not observe through <untracked> eager computed reads', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      untracked(() => b());
+      expect(observedCount).toBe(0);
+    });
+
+    it('should throw on recursive eager computed reads', () => {
+      const b: ComputedSignal<number> = computed(() => {
+        b();
+        return 1;
+      });
+
+      expect(() => b()).toThrow('Computation loop detected.');
     });
   });
 });
