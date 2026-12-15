@@ -1,17 +1,22 @@
 import { EQUAL_FUNCTION_STRICT_EQUAL, type EqualFunction } from '@xstd/equal-function';
 import type { UndoFunction } from '@xstd/undo-function';
 import { createReactiveSystem, type Link, type ReactiveNode } from 'alien-signals/system';
-import type { RunBatch } from '../interfaces/batch/batch.ts';
+import type { Batch, RunBatch } from '../interfaces/batch/batch.ts';
 import type { ComputedSignal } from '../interfaces/computed/computed-signal.ts';
 import type { RunComputed } from '../interfaces/computed/constructor/computed-signal-constructor.ts';
-import type { RunEffectScope } from '../interfaces/effect-scope/effect-scope.ts';
-import type { RunEffect } from '../interfaces/effect/effect.ts';
+import type { EffectScope, RunEffectScope } from '../interfaces/effect-scope/effect-scope.ts';
+import type { Effect, RunEffect } from '../interfaces/effect/effect.ts';
+import type { IsObserved } from '../interfaces/observed/is-observed.ts';
 import type { ObservedCallback } from '../interfaces/observed/observed-callback.ts';
+import type { OnBecomeObserved } from '../interfaces/observed/on-become-observed.ts';
+import type { OnBecomeUnobserved } from '../interfaces/observed/on-become-unobserved.ts';
 import type { SignalOptions } from '../interfaces/signal/constructor/signal-options.ts';
 import { SIGNAL } from '../interfaces/signal/signal.symbol.ts';
 import type { Signal } from '../interfaces/signal/signal.ts';
+import type { Untracked } from '../interfaces/untracked/untracked.ts';
 import type { OnUnwatched } from '../interfaces/watched/on-unwatched.ts';
 import type { OnWatched } from '../interfaces/watched/on-watched.ts';
+import type { Watched } from '../interfaces/watched/watched.ts';
 import type { WritableSignal } from '../interfaces/writable-signal/writable-signal.ts';
 
 // source: https://github.com/stackblitz/alien-signals/blob/master/src/index.ts
@@ -342,6 +347,7 @@ function flush(): void {
 
 // SIGNAL => alias `signalOper`
 
+/** Creates a new writable {@link WritableSignal}. */
 export function signal<GValue>(
   initialValue: GValue,
   { equal = EQUAL_FUNCTION_STRICT_EQUAL }: SignalOptions<GValue> = {},
@@ -417,6 +423,7 @@ export function signal<GValue>(
 
 // COMPUTED => alias `computedOper`
 
+/** Creates a new {@link ComputedSignal} from a getter function. */
 export function computed<GValue>(
   getter: RunComputed<GValue>,
   { equal = EQUAL_FUNCTION_STRICT_EQUAL }: SignalOptions<GValue> = {},
@@ -510,6 +517,7 @@ export function computed<GValue>(
 
 // EFFECT
 
+/** Creates a new {@link Effect}: a context where signals are observed. */
 export function effect(fn: RunEffect): UndoFunction {
   const node: EffectNode = {
     fn,
@@ -544,6 +552,7 @@ export function effect(fn: RunEffect): UndoFunction {
 
 // EFFECT SCOPE
 
+/** Creates a new {@link EffectScope}: a context where effects are scoped. */
 export function effectScope(fn: RunEffectScope): UndoFunction {
   const node: EffectScopeNode = {
     deps: undefined,
@@ -581,6 +590,7 @@ export function expectEffectScoped(): void {
 
 // BATCH
 
+/** Runs a function inside a {@link Batch} context. */
 export function batch<GReturn>(fn: RunBatch<GReturn>): GReturn {
   ++batchDepth;
   try {
@@ -600,6 +610,7 @@ export function expectBatch(): void {
 
 // UNTRACKED
 
+/** Runs a function inside an {@link Untracked} context. */
 export function untracked<GReturn>(fn: RunBatch<GReturn>): GReturn {
   const prevSub: ReactiveNode | undefined = setActiveSub(undefined);
   try {
@@ -639,6 +650,7 @@ function registerObservedCallback(
 
 const NOOP = (): void => {};
 
+/** Registers a callback invoked when the signal becomes observed: see {@link OnBecomeObserved}. */
 export function onBecomeObserved(
   signal: Signal<unknown>,
   callback: ObservedCallback,
@@ -646,6 +658,7 @@ export function onBecomeObserved(
   return registerObservedCallback(signal, callback, 'observedCallbacks');
 }
 
+/** Registers a callback invoked when the signal stops being observed: see {@link OnBecomeUnobserved}. */
 export function onBecomeUnobserved(
   signal: Signal<unknown>,
   callback: ObservedCallback,
@@ -653,12 +666,14 @@ export function onBecomeUnobserved(
   return registerObservedCallback(signal, callback, 'unobservedCallbacks');
 }
 
+/** Returns whether the signal is currently observed: see {@link IsObserved}. */
 export function isObserved(signal: Signal<unknown>): boolean {
   const node: ReactiveValueNode<unknown> | undefined = signal[SIGNAL] as
     ReactiveValueNode<unknown> | undefined;
   return node !== undefined && 'equal' in node && 'subs' in node && node.subs !== undefined;
 }
 
+/** Watches a signal and manages its lifecycle: see {@link Watched}. */
 export function watched(signal: Signal<unknown>, onWatched: OnWatched): UndoFunction {
   let unwatched: OnUnwatched | void | undefined;
   let stopOnBecomeObserved: UndoFunction | undefined;
