@@ -1,12 +1,21 @@
+import type { UndoFunction } from '@xstd/undo-function';
 import { describe, expect, it, test } from 'vitest';
+import type { ComputedSignal } from '../interfaces/computed/computed-signal.ts';
+import { SIGNAL } from '../interfaces/signal/signal.symbol.ts';
+import type { Signal } from '../interfaces/signal/signal.ts';
 import {
   batch,
   computed,
   effect,
+  effectScope,
   expectBatch,
   expectUntracked,
+  isObserved,
+  onBecomeObserved,
+  onBecomeUnobserved,
   signal,
   untracked,
+  watched,
 } from './reactive-system.ts';
 
 describe('reactive-system', () => {
@@ -198,6 +207,716 @@ describe('reactive-system', () => {
         effect(() => {
           expect(() => expectUntracked()).toThrow();
         });
+      });
+    });
+  });
+
+  describe('observed callbacks', () => {
+    it('should invoke "unobserved" callback when the last watching effect stops', () => {
+      const a = signal(1);
+      let unobservedCount: number = 0;
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      expect(unobservedCount).toBe(0);
+
+      stop();
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should not invoke any callback on registration or on eager reads', () => {
+      const a = signal(1);
+      let count: number = 0;
+      onBecomeObserved(a, () => {
+        count++;
+      });
+      onBecomeUnobserved(a, () => {
+        count++;
+      });
+
+      a();
+      expect(count).toBe(0);
+    });
+
+    it('should unregister the callback on undo', () => {
+      const a = signal(1);
+      let unobservedCount: number = 0;
+      const undo = onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      expect(unobservedCount).toBe(1);
+
+      undo();
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should support registering and unregistering callbacks from within a callback', () => {
+      const a = signal(1);
+      const calls: string[] = [];
+      let undoB!: UndoFunction;
+      const undoA = onBecomeUnobserved(a, () => {
+        calls.push('a');
+        undoA();
+        undoB();
+      });
+      undoB = onBecomeUnobserved(a, () => {
+        calls.push('b');
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      // live-array semantics: "b" is unregistered before being reached, it does not fire
+      expect(calls).toEqual(['a']);
+
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      // both callbacks are now unregistered
+      expect(calls).toEqual(['a']);
+    });
+
+    it('should stop invoking a callback which unregisters itself while firing', () => {
+      const a = signal(1);
+      let count: number = 0;
+      const undo = onBecomeUnobserved(a, () => {
+        count++;
+        undo();
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      expect(count).toBe(1);
+
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      expect(count).toBe(1);
+    });
+
+    it('should undo the right callback after a firing compacted the array', () => {
+      const a = signal(1);
+      const calls: string[] = [];
+      const undoA = onBecomeUnobserved(a, () => {
+        calls.push('a');
+      });
+      const undoB = onBecomeUnobserved(a, () => {
+        calls.push('b');
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+      expect(calls).toEqual(['a', 'b']);
+
+      undoA();
+      const stop2 = effect(() => {
+        a();
+      });
+      stop2();
+      expect(calls).toEqual(['a', 'b', 'b']);
+
+      undoB();
+      const stop3 = effect(() => {
+        a();
+      });
+      stop3();
+      expect(calls).toEqual(['a', 'b', 'b']);
+    });
+
+    it('should throw when given an object which is not a signal', () => {
+      expect(() =>
+        onBecomeObserved({ [SIGNAL]: undefined } as unknown as Signal<number>, () => {}),
+      ).toThrow();
+    });
+
+    it('should invoke "observed" callback on the first effect read only', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      a();
+      expect(observedCount).toBe(0);
+
+      const stop = effect(() => {
+        a();
+      });
+      expect(observedCount).toBe(1);
+
+      a.set(2);
+      expect(observedCount).toBe(1);
+
+      stop();
+    });
+
+    it('should invoke "observed" only once for multiple observers', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      const stop1 = effect(() => {
+        a();
+      });
+      const stop2 = effect(() => {
+        a();
+      });
+      expect(observedCount).toBe(1);
+
+      stop1();
+      stop2();
+    });
+
+    it('should invoke "observed" again after a full unobserve/observe cycle', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      stop();
+
+      const stop2 = effect(() => {
+        a();
+      });
+      expect(observedCount).toBe(2);
+
+      stop2();
+    });
+
+    it('should detect observation through computeds', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let aObserved: number = 0;
+      let bObserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeObserved(b, () => {
+        bObserved++;
+      });
+
+      const stop = effect(() => {
+        b();
+      });
+      expect(aObserved).toBe(1);
+      expect(bObserved).toBe(1);
+
+      stop();
+    });
+
+    it('should invoke "unobserved" through the computed cascade', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let aUnobserved: number = 0;
+      let bUnobserved: number = 0;
+      onBecomeUnobserved(a, () => {
+        aUnobserved++;
+      });
+      onBecomeUnobserved(b, () => {
+        bUnobserved++;
+      });
+
+      const stop = effect(() => {
+        b();
+      });
+      stop();
+      expect(aUnobserved).toBe(1);
+      expect(bUnobserved).toBe(1);
+    });
+
+    it('should treat effect scopes as watchers', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      let unobservedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      const stopScope = effectScope(() => {
+        a();
+      });
+      expect(observedCount).toBe(1);
+
+      stopScope();
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should not observe signals read inside <untracked>', () => {
+      const a = signal(1);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      effect(() => {
+        untracked(() => a());
+      });
+      expect(observedCount).toBe(0);
+    });
+
+    it('should not let callback reads pollute the running effect dependencies', () => {
+      const a = signal(1);
+      const other = signal(100);
+      let effectRuns: number = 0;
+      onBecomeObserved(a, () => {
+        other();
+      });
+
+      effect(() => {
+        effectRuns++;
+        a();
+      });
+      expect(effectRuns).toBe(1);
+
+      other.set(200);
+      expect(effectRuns).toBe(1);
+    });
+
+    it('should invoke "unobserved" when an effect re-runs without reading the signal', () => {
+      const a = signal(1);
+      const toggle = signal(true);
+      let unobservedCount: number = 0;
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      effect(() => {
+        if (toggle()) {
+          a();
+        }
+      });
+      expect(unobservedCount).toBe(0);
+
+      toggle.set(false);
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should invoke "unobserved" at the end of a batch flush', () => {
+      const a = signal(1);
+      const toggle = signal(true);
+      let unobservedCount: number = 0;
+      onBecomeUnobserved(a, () => {
+        unobservedCount++;
+      });
+
+      effect(() => {
+        if (toggle()) {
+          a();
+        }
+      });
+
+      batch(() => {
+        toggle.set(false);
+        expect(unobservedCount).toBe(0);
+      });
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should support registration through <asReadonly> views', () => {
+      const a = signal(1);
+      const view = a.asReadonly();
+      let observedCount: number = 0;
+      let unobservedCount: number = 0;
+      onBecomeObserved(view, () => {
+        observedCount++;
+      });
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+      onBecomeUnobserved(view, () => {
+        unobservedCount++;
+      });
+
+      const stop = effect(() => {
+        view();
+      });
+      expect(observedCount).toBe(2);
+
+      stop();
+      expect(unobservedCount).toBe(1);
+    });
+
+    it('should not track dependencies of unobserved computeds on eager reads', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let aObserved: number = 0;
+      let bObserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeObserved(b, () => {
+        bObserved++;
+      });
+
+      b();
+      expect(aObserved).toBe(0);
+      expect(bObserved).toBe(0);
+    });
+
+    it('should re-evaluate unobserved computeds on each eager read', () => {
+      const a = signal(1);
+      let getterRuns: number = 0;
+      const b = computed(() => {
+        getterRuns++;
+        return a() * 2;
+      });
+
+      b();
+      b();
+      b();
+      expect(getterRuns).toBe(3);
+    });
+
+    it('should return up-to-date values on eager reads after signal changes', () => {
+      const a = signal(2);
+      const b = computed(() => a() * 10);
+
+      expect(b()).toBe(20);
+      a.set(3);
+      expect(b()).toBe(30);
+    });
+
+    it('should not observe through <untracked> eager computed reads', () => {
+      const a = signal(1);
+      const b = computed(() => a() * 2);
+      let observedCount: number = 0;
+      onBecomeObserved(a, () => {
+        observedCount++;
+      });
+
+      untracked(() => b());
+      expect(observedCount).toBe(0);
+    });
+
+    it('should throw on recursive eager computed reads', () => {
+      const b: ComputedSignal<number> = computed(() => {
+        b();
+        return 1;
+      });
+
+      expect(() => b()).toThrow('Computation loop detected.');
+    });
+
+    it('should not keep half-built dependencies when a computed getter throws on first tracked evaluation', () => {
+      const a = signal(1);
+      let aObserved: number = 0;
+      let aUnobserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeUnobserved(a, () => {
+        aUnobserved++;
+      });
+
+      const b = computed(() => {
+        a();
+        throw new Error('boom');
+      });
+
+      expect(() =>
+        effect(() => {
+          b();
+        }),
+      ).toThrow('boom');
+      expect(aObserved).toBe(1);
+      expect(aUnobserved).toBe(1);
+    });
+
+    it('should re-evaluate after a failed eager evaluation', () => {
+      let calls: number = 0;
+      const b = computed(() => {
+        calls++;
+        if (calls < 2) {
+          throw new Error('boom');
+        }
+        return 42;
+      });
+
+      expect(() => b()).toThrow('boom');
+      expect(b()).toBe(42);
+      expect(calls).toBe(2);
+    });
+
+    it('should re-evaluate after a failed tracked evaluation', () => {
+      const a = signal(1);
+      let calls: number = 0;
+      const b = computed(() => {
+        calls++;
+        if (calls < 2) {
+          throw new Error('boom');
+        }
+        return a();
+      });
+
+      expect(() =>
+        effect(() => {
+          b();
+        }),
+      ).toThrow('boom');
+      expect(calls).toBe(1);
+
+      let value: number | undefined;
+      effect(() => {
+        value = b();
+      });
+      expect(value).toBe(1);
+      expect(calls).toBe(2);
+    });
+
+    it('should not keep half-built dependencies when a computed getter throws on re-evaluation', () => {
+      const a = signal(1);
+      let calls: number = 0;
+      let aObserved: number = 0;
+      let aUnobserved: number = 0;
+      onBecomeObserved(a, () => {
+        aObserved++;
+      });
+      onBecomeUnobserved(a, () => {
+        aUnobserved++;
+      });
+
+      const b = computed(() => {
+        calls++;
+        a();
+        if (calls > 1) {
+          throw new Error('boom');
+        }
+        return a() * 2;
+      });
+
+      const stop = effect(() => {
+        b();
+      });
+      expect(calls).toBe(1);
+      expect(aObserved).toBe(1);
+
+      stop();
+      expect(aUnobserved).toBe(1);
+
+      expect(() =>
+        effect(() => {
+          b();
+        }),
+      ).toThrow('boom');
+      expect(aObserved).toBe(2);
+      expect(aUnobserved).toBe(2);
+    });
+
+    it('should invoke callbacks registered during a firing pass in the same pass', () => {
+      const a = signal(1);
+      const calls: string[] = [];
+      onBecomeObserved(a, () => {
+        calls.push('a');
+        onBecomeObserved(a, () => {
+          calls.push('b');
+        });
+      });
+
+      const stop = effect(() => {
+        a();
+      });
+      expect(calls).toEqual(['a', 'b']);
+
+      stop();
+    });
+
+    it('should throw when given an object which only mimics a signal node', () => {
+      expect(() =>
+        onBecomeObserved(
+          { [SIGNAL]: { equal: (): boolean => true } } as unknown as Signal<number>,
+          () => {},
+        ),
+      ).toThrow();
+    });
+
+    describe('watched', () => {
+      it('should start and stop resources across observe/unobserve cycles', () => {
+        const a = signal(1);
+        const events: string[] = [];
+        const stopWatching = watched(a, () => {
+          events.push('watched');
+          return () => {
+            events.push('unwatched');
+          };
+        });
+
+        expect(events).toEqual([]);
+
+        const stop = effect(() => {
+          a();
+        });
+        expect(events).toEqual(['watched']);
+
+        stop();
+        expect(events).toEqual(['watched', 'unwatched']);
+
+        const stop2 = effect(() => {
+          a();
+        });
+        stop2();
+        expect(events).toEqual(['watched', 'unwatched', 'watched', 'unwatched']);
+
+        stopWatching();
+        expect(events).toEqual(['watched', 'unwatched', 'watched', 'unwatched']);
+      });
+
+      it('should re-arm even when onWatched returns no cleanup', () => {
+        const a = signal(1);
+        let watchedCount: number = 0;
+        const stopWatching = watched(a, () => {
+          watchedCount++;
+        });
+
+        const stop = effect(() => {
+          a();
+        });
+        expect(watchedCount).toBe(1);
+
+        stop();
+        const stop2 = effect(() => {
+          a();
+        });
+        expect(watchedCount).toBe(2);
+
+        stop2();
+        stopWatching();
+        expect(watchedCount).toBe(2);
+      });
+
+      it('should detach cleanly on undo while actively watching', () => {
+        const a = signal(1);
+        const events: string[] = [];
+        const stop = effect(() => {
+          a();
+        });
+
+        const stopWatching = watched(a, () => {
+          events.push('watched');
+          return () => {
+            events.push('unwatched');
+          };
+        });
+        expect(events).toEqual(['watched']);
+
+        stopWatching();
+        expect(events).toEqual(['watched', 'unwatched']);
+
+        stop();
+        expect(events).toEqual(['watched', 'unwatched']);
+      });
+
+      it('should start immediately when the signal is already observed', () => {
+        const a = signal(1);
+        const events: string[] = [];
+        const stop = effect(() => {
+          a();
+        });
+
+        const stopWatching = watched(a, () => {
+          events.push('watched');
+          return () => {
+            events.push('unwatched');
+          };
+        });
+        expect(events).toEqual(['watched']);
+
+        stop();
+        expect(events).toEqual(['watched', 'unwatched']);
+
+        const stop2 = effect(() => {
+          a();
+        });
+        expect(events).toEqual(['watched', 'unwatched', 'watched']);
+
+        stop2();
+        expect(events).toEqual(['watched', 'unwatched', 'watched', 'unwatched']);
+
+        stopWatching();
+        expect(events).toEqual(['watched', 'unwatched', 'watched', 'unwatched']);
+      });
+    });
+
+    describe('isObserved', () => {
+      it('should return false for unobserved signals, including after eager reads', () => {
+        const a = signal(1);
+        expect(isObserved(a)).toBe(false);
+
+        a();
+        expect(isObserved(a)).toBe(false);
+      });
+
+      it('should return true while watched and false again after unwatching', () => {
+        const a = signal(1);
+        const stop = effect(() => {
+          a();
+        });
+        expect(isObserved(a)).toBe(true);
+
+        stop();
+        expect(isObserved(a)).toBe(false);
+      });
+
+      it('should return the transitive watched state through computeds', () => {
+        const a = signal(1);
+        const b = computed(() => a() * 2);
+        expect(isObserved(b)).toBe(false);
+
+        b();
+        expect(isObserved(b)).toBe(false);
+
+        const stop = effect(() => {
+          b();
+        });
+        expect(isObserved(a)).toBe(true);
+        expect(isObserved(b)).toBe(true);
+
+        stop();
+        expect(isObserved(a)).toBe(false);
+        expect(isObserved(b)).toBe(false);
+      });
+
+      it('should work through <asReadonly> views', () => {
+        const a = signal(1);
+        const stop = effect(() => {
+          a();
+        });
+        expect(isObserved(a.asReadonly())).toBe(true);
+
+        stop();
+        expect(isObserved(a.asReadonly())).toBe(false);
+      });
+
+      it('should return false for objects which are not signals', () => {
+        expect(isObserved({ [SIGNAL]: undefined } as unknown as Signal<number>)).toBe(false);
       });
     });
   });

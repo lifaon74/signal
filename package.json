@@ -13,45 +13,48 @@
     "type": "git",
     "url": "git+https://github.com/xstd-js/signal.git"
   },
-  "packageManager": "yarn@4.17.1",
+  "packageManager": "yarn@4.19.0",
   "main": "./index.js",
   "scripts": {
     "=== FB: BUILD ===": "",
     "fb:build": "fabrique build",
+    "=== FB: TEST ===": "",
+    "fb:test": "vitest run",
+    "fb:test:coverage": "vitest run --coverage",
+    "fb:bench": "vitest bench",
     "=== FB: CODE QUALITY ===": "",
     "fb:format": "yarn fb:format:fix",
     "fb:format:check": "prettier --check --ignore-unknown --config .prettierrc \"./**/*.{js,jsx,ts,tsx,html,css,scss,json,md}\"",
     "fb:format:fix": "prettier --write --ignore-unknown --config .prettierrc \"./**/*.{js,jsx,ts,tsx,html,css,scss,json,md}\"",
     "fb:check": "yarn fb:check:types && yarn fb:format:check",
-    "fb:check:types": "tsc -p tsconfig.json --noEmit",
+    "fb:check:types": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json --noEmit",
     "=== FB: RELEASE ===": "",
     "fb:manual:release": "fabrique release",
     "fb:ci:release": "fabrique ci release",
-    "=== FB: TEST ===": "",
-    "fb:test": "vitest run",
-    "fb:test:coverage": "vitest run --coverage",
-    "fb:bench": "vitest bench",
-    "=== FB: DOC ===": "",
-    "fb:typedoc": "typedoc --options typedoc.json --tsconfig tsconfig.json"
+    "=== FB: INIT ===": "",
+    "fb:setup-github-repository": "fabrique setup-github-repository"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
-    "@vitest/coverage-istanbul": "^4.1.10",
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.1.0",
+    "@types/node": "^26.6.11",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitest/coverage-istanbul": "^5.1.2",
     "alien-signals": "^3.2.1",
-    "fabrique": "2.0.11",
-    "prettier": "^3.9.6",
+    "fabrique": "2.1.5",
+    "prettier": "^3.10.2",
     "prettier-plugin-organize-imports": "^4.3.0",
-    "typedoc": "^0.28.20",
-    "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "typescript": "npm:typescript@~6.0.3",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "access": "public",
   "dependencies": {
-    "@xstd/equal-function": "^0.0.1",
+    "@xstd/equal-function": "^1.0.0",
     "@xstd/undo-function": "^1.0.0"
   },
   "fabrique": {
-    "version": "2.0.11",
+    "version": "2.1.5",
     "type": "lib"
   }
 }

@@ -8,8 +8,7 @@ import type { ComputedSignal } from '../computed-signal.ts';
  * @template GValue The type of the computed signal's value.
  * @param {RunComputed<GValue>} fn A function that computes the value of the signal.
  * It typically depends on other signals.
- * @param {SignalOptions<GValue>} [options] Optional configuration for the computed signal,
- * including features such as equality checks or debugging options.
+ * @param {SignalOptions<GValue>} [options] Optional configuration for the computed signal, such as equality checks.
  * @returns {ComputedSignal<GValue>} The created computed signal instance.
  */
 export interface ComputedSignalConstructor {
