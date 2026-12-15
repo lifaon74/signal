@@ -624,7 +624,7 @@ function registerObservedCallback(
 ): UndoFunction {
   const node: ReactiveValueNode<unknown> | undefined = signal[SIGNAL] as
     ReactiveValueNode<unknown> | undefined;
-  if (node === undefined || !('equal' in node)) {
+  if (node === undefined || !('equal' in node) || !('subs' in node)) {
     throw new Error('Expected a signal created by <signal> or <computed>.');
   }
   const callbacks: ObservedCallback[] = node[key] ?? (node[key] = []);
@@ -653,24 +653,36 @@ export function onBecomeUnobserved(
   return registerObservedCallback(signal, callback, 'unobservedCallbacks');
 }
 
+export function isObserved(signal: Signal<unknown>): boolean {
+  const node: ReactiveValueNode<unknown> | undefined = signal[SIGNAL] as
+    ReactiveValueNode<unknown> | undefined;
+  return node !== undefined && 'equal' in node && 'subs' in node && node.subs !== undefined;
+}
+
 export function watched(signal: Signal<unknown>, onWatched: OnWatched): UndoFunction {
   let unwatched: OnUnwatched | void | undefined;
   let stopOnBecomeObserved: UndoFunction | undefined;
   let stopOnBecomeUnobserved: UndoFunction | undefined;
 
-  const loop = (): void => {
-    stopOnBecomeObserved = onBecomeObserved(signal, (): void => {
-      stopOnBecomeObserved!();
-      stopOnBecomeObserved = undefined;
-      unwatched = onWatched();
-      stopOnBecomeUnobserved = onBecomeUnobserved(signal, (): void => {
-        stopOnBecomeUnobserved!();
-        stopOnBecomeUnobserved = undefined;
-        unwatched?.();
-        unwatched = undefined;
-        loop();
-      });
+  const onObserved = (): void => {
+    stopOnBecomeObserved?.();
+    stopOnBecomeObserved = undefined;
+    unwatched = onWatched();
+    stopOnBecomeUnobserved = onBecomeUnobserved(signal, (): void => {
+      stopOnBecomeUnobserved!();
+      stopOnBecomeUnobserved = undefined;
+      unwatched?.();
+      unwatched = undefined;
+      loop();
     });
+  };
+
+  const loop = (): void => {
+    if (isObserved(signal)) {
+      onObserved();
+    } else {
+      stopOnBecomeObserved = onBecomeObserved(signal, onObserved);
+    }
   };
 
   loop();

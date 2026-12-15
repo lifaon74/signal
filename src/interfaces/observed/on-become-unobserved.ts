@@ -5,7 +5,7 @@ import type { ObservedCallback } from './observed-callback.ts';
 /**
  * Registers a callback invoked when the signal stops being watched by any live effect (or effect-scope), directly or through a chain of computeds.
  *
- * Callbacks run synchronously with no active subscriber: they may read signals (without creating dependencies) but must not write them.
+ * Callbacks run synchronously with no active subscriber: they may read signals (without creating dependencies) but must not write them, and must not stop an effect currently reading the signal (doing so leaves the reactive graph inconsistent).
  *
  * Returns a function used to unregister the callback.
  */
