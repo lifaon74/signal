@@ -7,7 +7,7 @@ import type { ObservedCallback } from './observed-callback.ts';
  *
  * When a live effect (or effect-scope) starts watching the signal, directly or through a chain of computeds.
  *
- * Callbacks run synchronously with no active subscriber: they may read signals (without creating dependencies) but must not write them, and must not stop the effect currently running (doing so leaves the reactive graph inconsistent).
+ * Callbacks run synchronously with no active subscriber: they may read signals (without creating dependencies) but must not write them, and must not stop an effect currently running (doing so leaves the reactive graph inconsistent).
  *
  * Returns a function used to unregister the callback.
  */
