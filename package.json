@@ -40,7 +40,6 @@
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.1.2",
-    "alien-signals": "^3.2.1",
     "fabrique": "2.1.5",
     "prettier": "^3.10.2",
     "prettier-plugin-organize-imports": "^4.3.0",
@@ -51,7 +50,8 @@
   "access": "public",
   "dependencies": {
     "@xstd/equal-function": "^1.0.0",
-    "@xstd/undo-function": "^1.0.0"
+    "@xstd/undo-function": "^1.0.0",
+    "alien-signals": "^3.2.1"
   },
   "fabrique": {
     "version": "2.1.5",
