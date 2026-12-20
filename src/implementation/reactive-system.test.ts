@@ -43,10 +43,10 @@ describe('reactive-system', () => {
 
         a.set(nextValue);
 
-        expect(a()).toBe(nextValue);
         // without subscribers, the commit must not be deferred to the next read,
         // otherwise the previous value would be retained by the signal's node
         expect((a[SIGNAL] as { currentValue: object }).currentValue).toBe(nextValue);
+        expect(a()).toBe(nextValue);
       });
 
       it('should expose the last set value to effects subscribed afterwards', () => {
