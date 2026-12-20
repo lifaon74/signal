@@ -1,5 +1,11 @@
 # @xstd/signal
 
+## 1.2.1 (2026-12-20)
+
+### Patch Changes
+
+- Fixed package resolution for consumers by declaring `alien-signals` as a runtime dependency: it was mistakenly listed under `devDependencies` while being imported at runtime. ([#2](https://github.com/xstd-js/signal/pull/2))
+
 ## 1.2.0 (2026-12-15)
 
 ### Minor Changes

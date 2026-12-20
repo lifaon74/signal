@@ -1,6 +1,6 @@
 {
   "name": "@xstd/signal",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "description": "Signal implementation",
   "keywords": [
